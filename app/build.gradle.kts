@@ -8,8 +8,8 @@ plugins {
 android {
     namespace = "com.example.livraisonia"
     compileSdk {
-        version = release(36) {
-            minorApiLevel = 1
+        version = release(37) {
+
         }
     }
 
@@ -62,6 +62,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.room.ktx)
@@ -77,6 +78,15 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.play.services.location)
     implementation(libs.retrofit)
+    // Retrofit + convertisseur Gson (résout l'import GsonConverterFactory)
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+
+// Logging des requêtes réseau (utilisé dans RetrofitClient)
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+
+// DataStore (utilisé dans UserPreferences)
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
     testImplementation(libs.androidx.core)
     testImplementation(libs.androidx.junit)
     testImplementation(libs.junit)

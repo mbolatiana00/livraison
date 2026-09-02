@@ -1,98 +1,83 @@
 package com.example.livraisonia.ui.auth
 
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.livraisonia.data.repository.AuthRepository
 import com.example.livraisonia.data.repository.AuthResult
+import com.example.livraisonia.data.repository.DriverRepository
+import com.example.livraisonia.data.repository.LoginResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/**
- * Étapes du flow de connexion : saisie du numéro, puis saisie du code OTP.
- */
+
 enum class AuthStep {
-    PHONE_INPUT,
-    OTP_INPUT
+    LOGIN_INPUT,
+    CODE_INPUT
 }
 
 data class AuthUiState(
-    val step: AuthStep = AuthStep.PHONE_INPUT,
-    val phone: String = "",
-    val otp: String = "",
+    val step: AuthStep = AuthStep.LOGIN_INPUT,
+    val email: String = "",
+    val password: String = "",
+    val verificationCode: String = "",
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
-    val isLoginSuccess: Boolean = false,
-    val cooldownSeconds: Int = 0
+    val infoMessage: String? = null,
+    val isLoginSuccess: Boolean = false
 )
 
 class AuthViewModel(
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    driverRepository: DriverRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
-    fun onPhoneChange(value: String) {
-        _uiState.value = _uiState.value.copy(phone = value, errorMessage = null)
+    fun onEmailChange(value: String) {
+        _uiState.value = _uiState.value.copy(email = value, errorMessage = null)
     }
 
-    fun onOtpChange(value: String) {
-        _uiState.value = _uiState.value.copy(otp = value, errorMessage = null)
+    fun onPasswordChange(value: String) {
+        _uiState.value = _uiState.value.copy(password = value, errorMessage = null)
+    }
+
+    fun onCodeChange(value: String) {
+        _uiState.value = _uiState.value.copy(verificationCode = value, errorMessage = null)
     }
 
     /**
-     * Étape 1 : envoie le code OTP au numéro saisi.
+     * Tente la connexion. Si le compte n'est pas encore vérifié (403 côté API),
+     * bascule automatiquement vers l'écran de saisie du code envoyé par email.
      */
-    fun sendOtp() {
-        val phone = _uiState.value.phone.trim()
-        if (phone.length < 9) {
-            _uiState.value = _uiState.value.copy(errorMessage = "Numéro de téléphone invalide.")
+    fun login() {
+        val email = _uiState.value.email.trim()
+        val password = _uiState.value.password
+
+        if (email.isBlank() || password.isBlank()) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Email et mot de passe requis.")
             return
         }
 
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            when (val result = authRepository.sendOtp(phone)) {
-                is AuthResult.Success -> {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        step = AuthStep.OTP_INPUT
-                    )
-                }
-                is AuthResult.Error -> {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        errorMessage = result.message
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * Étape 2 : vérifie le code OTP saisi, sauvegarde la session si valide.
-     */
-    fun verifyOtp() {
-        val phone = _uiState.value.phone.trim()
-        val otp = _uiState.value.otp.trim()
-        if (otp.length < 4) {
-            _uiState.value = _uiState.value.copy(errorMessage = "Code invalide.")
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            when (val result = authRepository.verifyOtp(phone, otp)) {
-                is AuthResult.Success -> {
+            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, infoMessage = null)
+            when (val result = authRepository.login(email, password)) {
+                is LoginResult.Success -> {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         isLoginSuccess = true
                     )
                 }
-                is AuthResult.Error -> {
+                is LoginResult.EmailNotVerified -> {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        step = AuthStep.CODE_INPUT,
+                        infoMessage = "Ton compte n'est pas encore vérifié. Entre le code reçu par email."
+                    )
+                }
+                is LoginResult.Error -> {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         errorMessage = result.message
@@ -103,31 +88,58 @@ class AuthViewModel(
     }
 
     /**
-     * Renvoie un code OTP (respecte le cooldown 60s côté backend,
-     * le compte à rebours est géré ici côté UI à titre indicatif).
+     * Vérifie le code reçu par email, puis relance automatiquement le login
+     * pour récupérer le token et terminer la connexion.
      */
-    fun resendOtp() {
-        val phone = _uiState.value.phone.trim()
+    fun verifyEmailCode() {
+        val email = _uiState.value.email.trim()
+        val code = _uiState.value.verificationCode.trim()
+        val password = _uiState.value.password
+
+        if (code.length < 4) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Code invalide.")
+            return
+        }
+
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            when (val result = authRepository.resendOtp(phone)) {
+            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, infoMessage = null)
+            when (val verifyResult = authRepository.verifyEmail(email, code)) {
                 is AuthResult.Success -> {
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        cooldownSeconds = 60
-                    )
+                    when (val loginResult = authRepository.login(email, password)) {
+                        is LoginResult.Success -> {
+                            _uiState.value = _uiState.value.copy(
+                                isLoading = false,
+                                isLoginSuccess = true
+                            )
+                        }
+                        else -> {
+                            // Email vérifié mais le login auto échoue (ex. mdp changé entre-temps) :
+                            // on renvoie l'utilisateur à l'écran de connexion pour retenter manuellement.
+                            _uiState.value = _uiState.value.copy(
+                                isLoading = false,
+                                step = AuthStep.LOGIN_INPUT,
+                                infoMessage = "Email vérifié, reconnecte-toi.",
+                                errorMessage = if (loginResult is LoginResult.Error) loginResult.message else null
+                            )
+                        }
+                    }
                 }
                 is AuthResult.Error -> {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        errorMessage = result.message
+                        errorMessage = verifyResult.message
                     )
                 }
             }
         }
     }
 
-    fun backToPhoneInput() {
-        _uiState.value = _uiState.value.copy(step = AuthStep.PHONE_INPUT, otp = "", errorMessage = null)
+    fun backToLoginInput() {
+        _uiState.value = _uiState.value.copy(
+            step = AuthStep.LOGIN_INPUT,
+            verificationCode = "",
+            errorMessage = null,
+            infoMessage = null
+        )
     }
 }

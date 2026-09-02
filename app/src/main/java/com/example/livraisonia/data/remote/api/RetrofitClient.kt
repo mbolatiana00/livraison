@@ -1,8 +1,7 @@
 package com.example.livraisonia.data.remote.api
 
+import android.content.Context
 import com.example.livraisonia.data.local.datastore.UserPreferences
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
@@ -10,46 +9,44 @@ import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
-import kotlin.getValue
-import kotlin.jvm.java
+import java.util.concurrent.TimeUnit
 
 
-class RetrofitClient(private val userPreferences: UserPreferences) {
-    private val BASE_URL = "http://217.160.62.98"
-    private val authInterceptor = Interceptor { chain ->
-        val token = runBlocking { userPreferences.authToken.first() }
-        val request = if (!token.isNullOrEmpty()) {
-            chain.request().newBuilder()
-                .addHeader("Authorization", "Bearer $token")
-                .build()
-        } else {
-            chain.request()
+object RetrofitClient {
+
+    private const val BASE_URL = "http://217.160.62.98/"
+
+    fun create(context: Context): ApiService {
+        val userPreferences = UserPreferences(context.applicationContext)
+
+        val authInterceptor = Interceptor { chain ->
+            val token = runBlocking { userPreferences.tokenFlow.first() }
+            val request = if (!token.isNullOrBlank()) {
+                chain.request().newBuilder()
+                    .addHeader("Authorization", "Bearer $token")
+                    .build()
+            } else {
+                chain.request()
+            }
+            chain.proceed(request)
         }
-        chain.proceed(request)
+
+        val loggingInterceptor = HttpLoggingInterceptor().apply {
+            level = HttpLoggingInterceptor.Level.BODY // à réduire en production
+        }
+
+        val okHttpClient = OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(authInterceptor)
+            .addInterceptor(loggingInterceptor)
+            .build()
+
+        return Retrofit.Builder()
+            .baseUrl(BASE_URL)
+            .client(okHttpClient)
+            .addConverterFactory(MoshiConverterFactory.create())
+            .build()
+            .create(ApiService::class.java)
     }
-
-    private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
-
-    }
-
-    private val okHttpClient = OkHttpClient.Builder()
-        .addInterceptor(authInterceptor)
-        .addInterceptor(loggingInterceptor)
-        .build()
-
-    private val moshi = Moshi.Builder()
-        .add(KotlinJsonAdapterFactory())
-        .build()
-
-    private val retrofit = Retrofit.Builder()
-        .baseUrl(BASE_URL)
-        .client(okHttpClient)
-        .addConverterFactory(MoshiConverterFactory.create(moshi))
-        .build()
-
-  val apiService : ApiService by lazy {
-      retrofit.create(ApiService::class.java)
-  }
 }
-

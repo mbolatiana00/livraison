@@ -1,53 +1,56 @@
 package com.example.livraisonia.data.local.datastore
 
-
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "livreur_prefs")
 
 /**
- * Wrapper autour de DataStore pour persister les infos de session du livreur.
+ * Gère la persistance de la session de l'utilisateur connecté (livreur).
+ * userId correspond à User.id (table users), pas à Driver.id — pour obtenir
+ * le Driver.id, appeler GET /resto_api/drivers/me après connexion et
+ * appeler saveDriverId().
  */
 class UserPreferences(private val context: Context) {
 
-    companion object {
-        private val KEY_TOKEN = stringPreferencesKey("auth_token")
-        private val KEY_LIVREUR_ID = stringPreferencesKey("livreur_id")
-        private val KEY_LIVREUR_NOM = stringPreferencesKey("livreur_nom")
-        private val KEY_LIVREUR_PHONE = stringPreferencesKey("livreur_phone")
-        private val KEY_STATUT = stringPreferencesKey("livreur_statut")
+    private object Keys {
+        val TOKEN = stringPreferencesKey("token")
+        val USER_ID = intPreferencesKey("user_id")
+        val DRIVER_ID = intPreferencesKey("driver_id")
+        val NOM = stringPreferencesKey("nom")
+        val PHONE = stringPreferencesKey("phone")
     }
 
-    val authToken: Flow<String?> = context.dataStore.data.map { it[KEY_TOKEN] }
-    val livreurId: Flow<String?> = context.dataStore.data.map { it[KEY_LIVREUR_ID] }
-    val livreurNom: Flow<String?> = context.dataStore.data.map { it[KEY_LIVREUR_NOM] }
-    val livreurPhone: Flow<String?> = context.dataStore.data.map { it[KEY_LIVREUR_PHONE] }
-    val statut: Flow<String?> = context.dataStore.data.map { it[KEY_STATUT] }
+    val tokenFlow: Flow<String?> = context.dataStore.data.map { it[Keys.TOKEN] }
+    val userIdFlow: Flow<Int?> = context.dataStore.data.map { it[Keys.USER_ID] }
+    val driverIdFlow: Flow<Int?> = context.dataStore.data.map { it[Keys.DRIVER_ID] }
 
-    suspend fun saveSession(
-        token: String,
-        livreurId: Int,
-        nom: String,
-        phone: String?
-    ) {
+    val isLoggedInFlow: Flow<Boolean> = tokenFlow.map { !it.isNullOrBlank() }
+
+    suspend fun saveSession(token: String, userId: Int, nom: String, phone: String) {
         context.dataStore.edit { prefs ->
-            prefs[KEY_TOKEN] = token
-            prefs[KEY_LIVREUR_ID] = livreurId.toString()
-            prefs[KEY_LIVREUR_NOM] = nom
-            prefs[KEY_LIVREUR_PHONE] = phone as String
+            prefs[Keys.TOKEN] = token
+            prefs[Keys.USER_ID] = userId
+            prefs[Keys.NOM] = nom
+            prefs[Keys.PHONE] = phone
         }
     }
 
-    suspend fun updateStatut(statut: String) {
+    suspend fun saveDriverId(driverId: Int) {
         context.dataStore.edit { prefs ->
-            prefs[KEY_STATUT] = statut
+            prefs[Keys.DRIVER_ID] = driverId
         }
     }
+
+    suspend fun getTokenOnce(): String? = tokenFlow.first()
+
+    suspend fun getDriverIdOnce(): Int? = driverIdFlow.first()
 
     suspend fun clearSession() {
         context.dataStore.edit { it.clear() }

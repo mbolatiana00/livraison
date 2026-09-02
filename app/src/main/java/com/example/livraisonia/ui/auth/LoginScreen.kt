@@ -1,4 +1,4 @@
-package com.example.livraisonia.ui.screens
+package com.example.livraisonia.ui.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,22 +20,23 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.livraisonia.ui.auth.AuthStep
-import com.example.livraisonia.ui.auth.AuthUiState
-import com.example.livraisonia.ui.auth.AuthViewModel
 
 /**
- * Écran de connexion livreur : saisie du numéro puis du code OTP reçu par SMS.
+ * Écran de connexion livreur : email + mot de passe, avec bascule automatique
+ * vers un écran de code de vérification si le compte n'est pas encore activé.
  *
  * @param onLoginSuccess appelé une fois la session sauvegardée, pour naviguer vers l'accueil.
  */
 @Composable
 fun LoginScreen(
     onLoginSuccess: () -> Unit,
-    viewModel: AuthViewModel = viewModel()
+    viewModel: AuthViewModel = viewModel(factory = AuthViewModelFactory(LocalContext.current)),
+    onNavigateToRegister: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -59,8 +60,17 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(32.dp))
 
         when (uiState.step) {
-            AuthStep.PHONE_INPUT -> PhoneInputStep(uiState, viewModel)
-            AuthStep.OTP_INPUT -> OtpInputStep(uiState, viewModel)
+            AuthStep.LOGIN_INPUT -> LoginInputStep(uiState, viewModel, onNavigateToRegister)
+            AuthStep.CODE_INPUT -> CodeInputStep(uiState, viewModel)
+        }
+
+        uiState.infoMessage?.let { info ->
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = info,
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
 
         uiState.errorMessage?.let { error ->
@@ -75,47 +85,64 @@ fun LoginScreen(
 }
 
 @Composable
-private fun PhoneInputStep(uiState: AuthUiState, viewModel: AuthViewModel) {
+private fun LoginInputStep(
+    uiState: AuthUiState,
+    viewModel: AuthViewModel,
+    onNavigateToRegister: () -> Unit
+) {
     OutlinedTextField(
-        value = uiState.phone,
-        onValueChange = viewModel::onPhoneChange,
-        label = { Text("Numéro de téléphone") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+        value = uiState.email,
+        onValueChange = viewModel::onEmailChange,
+        label = { Text("Email") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true
+    )
+    Spacer(modifier = Modifier.height(16.dp))
+    OutlinedTextField(
+        value = uiState.password,
+        onValueChange = viewModel::onPasswordChange,
+        label = { Text("Mot de passe") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
         singleLine = true
     )
     Spacer(modifier = Modifier.height(16.dp))
     Button(
-        onClick = viewModel::sendOtp,
+        onClick = viewModel::login,
         enabled = !uiState.isLoading,
         modifier = Modifier.fillMaxWidth()
     ) {
         if (uiState.isLoading) {
             CircularProgressIndicator(modifier = Modifier.height(20.dp))
         } else {
-            Text("Recevoir le code")
+            Text("Se connecter")
         }
+    }
+    TextButton(onClick = onNavigateToRegister) {
+        Text("Pas encore de compte ? S'inscrire")
     }
 }
 
 @Composable
-private fun OtpInputStep(uiState: AuthUiState, viewModel: AuthViewModel) {
+private fun CodeInputStep(uiState: AuthUiState, viewModel: AuthViewModel) {
     Text(
-        text = "Code envoyé au ${uiState.phone}",
+        text = "Code envoyé à ${uiState.email}",
         style = MaterialTheme.typography.bodyMedium
     )
     Spacer(modifier = Modifier.height(16.dp))
     OutlinedTextField(
-        value = uiState.otp,
-        onValueChange = viewModel::onOtpChange,
-        label = { Text("Code reçu par SMS") },
+        value = uiState.verificationCode,
+        onValueChange = viewModel::onCodeChange,
+        label = { Text("Code reçu par email") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
         modifier = Modifier.fillMaxWidth(),
         singleLine = true
     )
     Spacer(modifier = Modifier.height(16.dp))
     Button(
-        onClick = viewModel::verifyOtp,
+        onClick = viewModel::verifyEmailCode,
         enabled = !uiState.isLoading,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -126,18 +153,7 @@ private fun OtpInputStep(uiState: AuthUiState, viewModel: AuthViewModel) {
         }
     }
     Spacer(modifier = Modifier.height(8.dp))
-    TextButton(
-        onClick = viewModel::resendOtp,
-        enabled = !uiState.isLoading && uiState.cooldownSeconds == 0
-    ) {
-        Text(
-            if (uiState.cooldownSeconds > 0)
-                "Renvoyer dans ${uiState.cooldownSeconds}s"
-            else
-                "Renvoyer le code"
-        )
-    }
-    TextButton(onClick = viewModel::backToPhoneInput) {
-        Text("Changer de numéro")
+    TextButton(onClick = viewModel::backToLoginInput) {
+        Text("Retour à la connexion")
     }
 }
